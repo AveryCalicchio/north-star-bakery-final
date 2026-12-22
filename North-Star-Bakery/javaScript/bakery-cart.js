@@ -172,7 +172,6 @@ function addToCart(productId, selectedQuantity) {
         cart.push(newItem);
     }
 
-    saveCart();
     updateCart();
 }
 
@@ -367,7 +366,6 @@ function changeQuantity(productId, amount) {
         }
     }
 
-    saveCart();
     updateCart();
 }
 
@@ -382,7 +380,6 @@ function removeFromCart(productId) {
         }
     }
 
-    saveCart();
     updateCart();
 }
 
@@ -501,36 +498,91 @@ function updateOrderSummary() {
 
 function saveCustomerInformation() {
 
+    var allergies = [];
+    var selected = document.querySelectorAll('input[name="allergy"]:checked');
+
+    for (var i = 0; i < selected.length; i++) {
+        allergies.push(selected[i].value);
+    }
+
     var customer = {
         name: document.getElementById("full_name").value,
-        phone: document.getElementById("phone_number").value
+        phone: document.getElementById("phone_number").value,
+        cardName: document.getElementById("card_name").value,
+        demoCard: document.getElementById("card_number").value === "4242 4242 4242 4242",
+        allergies: allergies,
+        otherAllergy: document.getElementById("other_allergy_text").value
     };
 
-    localStorage.setItem(
-        "bakeryCustomer",
-        JSON.stringify(customer)
-    );
+    localStorage.setItem("bakeryCustomer", JSON.stringify(customer));
 }
 
 // Load saved customer information
+
 function loadCustomerInformation() {
 
     var nameField = document.getElementById("full_name");
-    var phoneField = document.getElementById("phone_number");
 
-    // Stop if the customer fields don't exist
-    if (nameField === null || phoneField === null) {
+    if (nameField === null) {
         return;
     }
 
-    var savedCustomer = localStorage.getItem("bakeryCustomer");
+    var customer = JSON.parse(localStorage.getItem("bakeryCustomer") || "{}");
+    var checkout = JSON.parse(localStorage.getItem("bakeryCheckout") || "{}");
 
-    if (savedCustomer !== null) {
+    // Transfer previously saved checkout information
+    if (customer.allergies === undefined) {
 
-        var customer = JSON.parse(savedCustomer);
+        customer.cardName = checkout.cardName;
+        customer.demoCard = checkout.demoCard;
+        customer.allergies = checkout.allergies;
+        customer.otherAllergy = checkout.otherAllergy;
+    }
 
-        nameField.value = customer.name || "";
-        phoneField.value = customer.phone || "";
+    nameField.value = customer.name || "";
+    document.getElementById("phone_number").value = customer.phone || "";
+    document.getElementById("card_name").value = customer.cardName || "";
+    document.getElementById("other_allergy_text").value = customer.otherAllergy || "";
+
+    // Restore fictional payment information
+    if (customer.demoCard === true) {
+
+        document.getElementById("card_number").value = "4242 4242 4242 4242";
+        document.getElementById("card_expiration").value =
+            "12/" + String(new Date().getFullYear() + 3).slice(-2);
+        document.getElementById("card_cvv").value = "123";
+    }
+
+    // Restore allergy selections
+    var allergies = document.querySelectorAll('input[name="allergy"]');
+
+    allergies.forEach(function(checkbox) {
+        checkbox.checked = (customer.allergies || []).includes(checkbox.value);
+    });
+
+    updateAllergySelection();
+
+    saveCustomerInformation();
+    localStorage.removeItem("bakeryCheckout");
+}
+
+// UPDATE ALLERGY SELECTION
+
+function updateAllergySelection() {
+
+    var count = document.querySelectorAll('input[name="allergy"]:checked').length;
+    var other = document.getElementById("other_allergy").checked;
+    var otherText = document.getElementById("other_allergy_text");
+
+    document.getElementById("allergy-summary").textContent =
+        count === 0 ? "Select allergies" : count + " selected";
+
+    document.getElementById("other-allergy-container").hidden = !other;
+
+    otherText.required = other;
+
+    if (!other) {
+        otherText.value = "";
     }
 }
 
@@ -539,14 +591,11 @@ function loadCustomerInformation() {
 function validateFullName(name) {
 
     var nameParts = name.trim().split(/\s+/);
+    var namePattern = /^[A-Za-zÀ-ÿ]+(?:[-'][A-Za-zÀ-ÿ]+)*$/;
 
-    // Require first and last name
     if (nameParts.length < 2) {
         return false;
     }
-
-    // Only allow letters, hyphens and apostrophes
-    var namePattern = /^[A-Za-zÀ-ÿ]+(?:[-'][A-Za-zÀ-ÿ]+)*$/;
 
     for (var i = 0; i < nameParts.length; i++) {
 
@@ -567,25 +616,58 @@ function setupFormValidation() {
     }
 
     var form = orderField.closest("form");
-
     var nameField = document.getElementById("full_name");
     var phoneField = document.getElementById("phone_number");
+    var cardName = document.getElementById("card_name");
+    var cardNumber = document.getElementById("card_number");
+    var expiration = document.getElementById("card_expiration");
+    var cvv = document.getElementById("card_cvv");
+    var otherCheckbox = document.getElementById("other_allergy");
+    var otherText = document.getElementById("other_allergy_text");
+    var submitButton = form.querySelector("button[type='submit']");
 
-    // Use our own validation messages
     form.noValidate = true;
 
-    // Save information when customers type
-    nameField.addEventListener("input", saveCustomerInformation);
-    phoneField.addEventListener("input", saveCustomerInformation);
+    // Format and save customer information
+    form.addEventListener("input", function(event) {
 
+        var field = event.target;
+
+        if (field === cardName) {
+
+            field.value = field.value.replace(/[^A-Za-zÀ-ÿ\s'-]/g, "");
+
+        } else if (field === cardNumber) {
+
+            field.value = field.value.replace(/\D/g, "").slice(0, 16)
+                .replace(/(.{4})/g, "$1 ").trim();
+
+        } else if (field === expiration) {
+
+            var digits = field.value.replace(/\D/g, "").slice(0, 4);
+
+            field.value = digits.length > 2
+                ? digits.slice(0, 2) + "/" + digits.slice(2)
+                : digits;
+
+        } else if (field === cvv) {
+
+            field.value = field.value.replace(/\D/g, "").slice(0, 3);
+        }
+
+        if (field.name === "allergy") {
+            updateAllergySelection();
+        }
+
+        saveCustomerInformation();
+    });
+
+    // Validate order information
     form.addEventListener("submit", function(event) {
 
         event.preventDefault();
 
-        // Remove previous error messages
-        var oldErrors = form.querySelectorAll(".form-error");
-
-        oldErrors.forEach(function(error) {
+        form.querySelectorAll(".form-error").forEach(function(error) {
             error.remove();
         });
 
@@ -596,21 +678,74 @@ function setupFormValidation() {
 
             showError(nameField, "Please enter your first and last name.");
             valid = false;
-}
+        }
 
         // Check phone number
-        var phoneDigits = phoneField.value.replace(/\D/g, "");
-
-        if (phoneDigits.length !== 10) {
+        if (phoneField.value.replace(/\D/g, "").length !== 10) {
 
             showError(phoneField, "Please enter a valid 10-digit phone number.");
+            valid = false;
+        }
+
+        // Check cardholder name
+        if (!validateFullName(cardName.value)) {
+
+            showError(cardName, "Please enter the full name on the card.");
+            valid = false;
+        }
+
+        // Check card number
+        if (!/^\d{16}$/.test(cardNumber.value.replace(/\s/g, ""))) {
+
+            showError(cardNumber, "Please enter a valid 16-digit card number.");
+            valid = false;
+        }
+
+        // Check expiration date
+        if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(expiration.value)) {
+
+            showError(expiration, "Please enter a valid expiration date.");
+            valid = false;
+
+        } else {
+
+            var parts = expiration.value.split("/");
+            var today = new Date();
+
+            var monthsAhead =
+                (2000 + Number(parts[1]) - today.getFullYear()) * 12
+                + Number(parts[0]) - today.getMonth() - 1;
+
+            if (monthsAhead < 0) {
+
+                showError(expiration, "This card has expired.");
+                valid = false;
+
+            } else if (monthsAhead > 120) {
+
+                showError(expiration, "Expiration cannot exceed 10 years.");
+                valid = false;
+            }
+        }
+
+        // Check CVV
+        if (!/^\d{3}$/.test(cvv.value)) {
+
+            showError(cvv, "Please enter a valid 3-digit CVV.");
+            valid = false;
+        }
+
+        // Check other allergies
+        if (otherCheckbox.checked && otherText.value.trim() === "") {
+
+            showError(otherText, "Please specify your other allergies.");
             valid = false;
         }
 
         // Check cart
         if (cart.length === 0) {
 
-            showError(orderField, "Your cart is empty.");
+            showError(submitButton, "Your cart is empty.");
             valid = false;
         }
 
@@ -619,13 +754,18 @@ function setupFormValidation() {
             return;
         }
 
-        // Save customer information
+        // Clear payment information
+        cardName.value = "";
+        cardNumber.value = "";
+        expiration.value = "";
+        cvv.value = "";
+
+        // Save remaining customer information
         saveCustomerInformation();
 
         // Clear cart after successful order
         cart = [];
 
-        saveCart();
         updateCart();
 
         // Display confirmation
@@ -637,11 +777,12 @@ function setupFormValidation() {
         form.insertAdjacentElement("afterend", confirmation);
 
         // Prevent duplicate submission
-        form.querySelector("button[type='submit']").disabled = true;
+        submitButton.disabled = true;
     });
 }
 
 // Display validation errors
+
 function showError(field, message) {
 
     var error = document.createElement("small");
